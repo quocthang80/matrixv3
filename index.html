@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ứng Dụng Tạo Ma Trận Đề Kiểm Tra</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Thư viện để tạo file .docx (giữ nguyên) -->
+    <script src="https://unpkg.com/docx@8.5.0/build/index.js"></script>
+    <!-- Thư viện để lưu file từ trình duyệt (giữ nguyên) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+    <!-- THÊM MỚI: Thư viện để tạo file PDF -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <!-- THÊM MỚI: Thư viện để chuyển HTML thành ảnh (dùng cho PDF) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        .modal-backdrop { background-color: rgba(0, 0, 0, 0.5); }
+        .modal { transition: opacity 0.3s ease; }
+        .matrix-cell { cursor: pointer; transition: background-color 0.2s ease-in-out; }
+        .matrix-cell:hover { background-color: #f0f9ff; }
+        .topic-item { transition: background-color 0.2s ease-in-out; }
+        .topic-item:hover { background-color: #f9fafb; }
+        #app-loader {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: fixed;
+            inset: 0;
+            background-color: rgba(255, 255, 255, 0.8);
+            z-index: 100;
+        }
+        .gemini-btn-loader {
+            width: 1rem;
+            height: 1rem;
+            border: 2px solid #fff;
+            border-bottom-color: transparent;
+            border-radius: 50%;
+            display: inline-block;
+            box-sizing: border-box;
+            animation: rotation 1s linear infinite;
+        }
+        @keyframes rotation {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <!-- App Loader -->
+    <div id="app-loader">
+        <svg class="animate-spin h-10 w-10 text-blue-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+        </svg>
+    </div>
+
+    <div id="app-content" class="container mx-auto px-4 py-8 invisible">
+        <!-- Header -->
+        <div class="text-center mb-8">
+            <h1 class="text-4xl font-bold text-gray-800 mb-2">Ứng Dụng Tạo Ma Trận Đề Kiểm Tra</h1>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <!-- Left Column: Matrix and Summary -->
+            <!-- THÊM MỚI: id="export-area" để xác định vùng cần xuất PDF -->
+            <div id="export-area" class="lg:col-span-2 space-y-8">
+                <div class="bg-white rounded-xl shadow-lg p-6">
+                    <h2 class="text-2xl font-semibold text-gray-800 mb-4">Ma Trận Đề</h2>
+                    <p class="text-sm text-gray-500 mb-4">Nhấp vào ô trong ma trận để xem chi tiết yêu cầu cần đạt.</p>
+                    <div class="overflow-x-auto">
+                        <table id="matrixTable" class="w-full border-collapse border border-gray-300 rounded-lg text-center"></table>
+                    </div>
+                </div>
+                <div class="bg-white rounded-xl shadow-lg p-6">
+                    <h2 class="text-2xl font-semibold text-gray-800 mb-4">Bảng Tổng Kết</h2>
+                    <div id="summarySection" class="grid grid-cols-2 md:grid-cols-4 gap-4"></div>
+                </div>
+            </div>
+
+            <!-- Right Column: Topic Management & Tools -->
+            <div class="space-y-8">
+                <div class="bg-white rounded-xl shadow-lg p-6">
+                    <h2 class="text-2xl font-semibold text-gray-800 mb-4">Quản lý Chủ đề</h2>
+                    <div id="topicList" class="space-y-2 max-h-72 overflow-y-auto pr-2"></div>
+                    <button onclick="openTopicModal()" class="mt-4 w-full bg-blue-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-blue-700 transition-colors">
+                        Thêm Chủ đề mới
+                    </button>
+                </div>
+                <div class="bg-white rounded-xl shadow-lg p-6">
+                    <h2 class="text-2xl font-semibold text-gray-800 mb-4">Công cụ</h2>
+                    <div class="space-y-3">
+                        <button onclick="saveMatrix()" class="w-full bg-green-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-green-700 transition-colors">Lưu & Lấy liên kết chia sẻ</button>
+                        <!-- THÊM MỚI: Nút xuất PDF -->
+                        <button onclick="exportPDF()" class="w-full bg-purple-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-purple-700 transition-colors">Xuất file PDF</button>
+                        <button onclick="importFromJSON()" class="w-full bg-gray-700 text-white font-bold py-2 px-4 rounded-lg hover:bg-gray-800 transition-colors">Nhập từ file JSON</button>
+                        <button onclick="exportJSON()" class="w-full bg-gray-700 text-white font-bold py-2 px-4 rounded-lg hover:bg-gray-800 transition-colors">Tải xuống file JSON</button>
+                        <button onclick="resetData()" class="w-full bg-red-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-red-700 transition-colors">Xóa dữ liệu & Bắt đầu lại</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Hidden file input for JSON import -->
+    <input type="file" id="json-importer" accept="application/json" style="display: none;">
+
+    <!-- Modals -->
+    <div id="specModal" class="fixed inset-0 z-50 flex items-center justify-center w-full h-full modal-backdrop hidden">
+        <div class="bg-white rounded-xl shadow-2xl w-11/12 md:max-w-2xl max-h-[80vh] overflow-y-auto modal">
+            <div class="sticky top-0 bg-white border-b p-4 flex justify-between items-center"><h3 id="modalTitle" class="text-xl font-bold text-gray-800"></h3><button onclick="closeModal('specModal')" class="text-gray-500 hover:text-gray-800 text-2xl font-bold">&times;</button></div>
+            <div id="modalContent" class="p-6"></div>
+        </div>
+    </div>
+    <div id="topicModal" class="fixed inset-0 z-50 flex items-center justify-center w-full h-full modal-backdrop hidden">
+        <div class="bg-white rounded-xl shadow-2xl w-11/12 md:max-w-3xl max-h-[90vh] flex flex-col modal">
+            <div class="border-b p-4 flex justify-between items-center"><h3 id="topicModalTitle" class="text-xl font-bold text-gray-800"></h3><button onclick="closeModal('topicModal')" class="text-gray-500 hover:text-gray-800 text-2xl font-bold">&times;</button></div>
+            <div class="p-6 overflow-y-auto"><div class="mb-4"><label for="topicChapterName" class="block text-sm font-medium text-gray-700">Tên chủ đề</label><input type="text" id="topicChapterName" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500"><input type="hidden" id="originalChapterName"></div><div id="topicLevelsForm" class="grid grid-cols-1 md:grid-cols-2 gap-6"></div></div>
+            <div class="p-4 bg-gray-50 border-t mt-auto"><button onclick="saveTopic()" class="w-full bg-green-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-green-700 transition-colors">Lưu Chủ đề</button></div>
+        </div>
+    </div>
+    <div id="shareModal" class="fixed inset-0 z-50 flex items-center justify-center w-full h-full modal-backdrop hidden">
+        <div class="bg-white rounded-xl shadow-2xl w-11/12 md:max-w-lg modal p-6 text-center">
+             <h3 class="text-2xl font-bold text-gray-800 mb-4">Lưu thành công!</h3>
+             <p class="text-gray-600 mb-4">Sử dụng liên kết dưới đây để xem lại hoặc chia sẻ ma trận của bạn:</p>
+             <input type="text" id="shareLinkInput" class="w-full p-2 border border-gray-300 rounded-md bg-gray-100 text-center" readonly>
+             <div class="mt-4 flex gap-4">
+                <button onclick="copyLink()" class="w-full bg-blue-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-blue-700 transition-colors">Sao chép</button>
+                <button onclick="closeModal('shareModal')" class="w-full bg-gray-200 text-gray-800 font-bold py-2 px-4 rounded-lg hover:bg-gray-300 transition-colors">Đóng</button>
+             </div>
+        </div>
+    </div>
+
+    <script type="module">
+        // --- TÍCH HỢP FIREBASE ---
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, collection, addDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+        // Sử dụng cấu hình được cung cấp trong môi trường này, hoặc cấu hình bạn đã dán vào.
+        const firebaseConfig = typeof __firebase_config !== 'undefined' 
+            ? JSON.parse(__firebase_config) 
+            : {
+                apiKey: "AIzaSyArXnsPS5owNWEoVtDd9hNH3i42uWp7S98",
+                authDomain: "matrixdethi.firebaseapp.com",
+                projectId: "matrixdethi",
+                storageBucket: "matrixdethi.appspot.com",
+                messagingSenderId: "1073435121443",
+                appId: "1:1073435121443:web:982e894ed1e3feed399e96"
+            };
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'matrixdethi';
+        let app, db, auth;
+
+        try {
+            if (!firebaseConfig.apiKey) { throw new Error("Chưa cấu hình Firebase!"); }
+            app = initializeApp(firebaseConfig);
+            db = getFirestore(app);
+            auth = getAuth(app);
+        } catch (e) {
+            console.error("Lỗi khởi tạo Firebase:", e.message);
+            document.addEventListener('DOMContentLoaded', () => {
+                const saveButton = document.querySelector('button[onclick="saveMatrix()"]');
+                if(saveButton) {
+                    saveButton.disabled = true;
+                    saveButton.textContent = "Lưu (Cần cấu hình Firebase)";
+                    saveButton.title = "Vui lòng cung cấp cấu hình Firebase trong mã nguồn để bật tính năng này.";
+                    saveButton.classList.add('opacity-50', 'cursor-not-allowed');
+                }
+            });
+        }
+
+        // --- DỮ LIỆU MẶC ĐỊNH ---
+        const defaultSpecificationData = [
+            { chapter: "Chương II: Một số hợp chất thông dụng", level: "Nhận biết", requirements: ["Trình bày được một số ứng dụng của một số acid thông dụng (HCl, H2SO4, CH3COOH).", "Nêu được khái niệm base (tạo ra ion OH–)."], tn_count: 2, tl_count: 0, tn_points: 0.5, tl_points: 0 },
+            { chapter: "Chương II: Một số hợp chất thông dụng", level: "Thông hiểu", requirements: ["Tiến hành được thí nghiệm base là làm đổi màu chất chỉ thị, phản ứng với acid tạo muối, nêu và giải thích được hiện tượng xảy ra trong thí nghiệm (viết phương trình hoá học) và rút ra nhận xét về tính chất của base.", "Phân loại được các oxide theo khả năng phản ứng với acid/base (oxide acid, oxide base, oxide lưỡng tính, oxide trung tính).", "Trình bày được một số phương pháp điều chế muối."], tn_count: 1, tl_count: 0.5, tn_points: 0.25, tl_points: 0.75 },
+            { chapter: "Chương V: Điện", level: "Nhận biết", requirements: ["Kể tên được một số vật liệu dẫn điện và vật liệu không dẫn điện."], tn_count: 1, tl_count: 0, tn_points: 0.25, tl_points: 0 },
+        ];
+        let specificationData = [...defaultSpecificationData];
+        const levels = ["Nhận biết", "Thông hiểu", "Vận dụng", "Vận dụng cao"];
+
+        // --- CÁC HÀM LƯU TRỮ TRÌNH DUYỆT ---
+        function saveToLocalStorage() {
+            try {
+                localStorage.setItem('matrixData', JSON.stringify(specificationData));
+            } catch (e) {
+                console.error("Lỗi khi lưu vào localStorage:", e);
+                alert("Không thể lưu dữ liệu vào trình duyệt. Có thể bộ nhớ đã đầy.");
+            }
+        }
+
+        function loadFromLocalStorage() {
+            const savedData = localStorage.getItem('matrixData');
+            if (savedData) {
+                try {
+                    const parsedData = JSON.parse(savedData);
+                    if (Array.isArray(parsedData)) {
+                        specificationData = parsedData;
+                    }
+                } catch (e) {
+                    console.error("Lỗi khi đọc dữ liệu từ localStorage:", e);
+                }
+            }
+        }
+
+        async function initializeAppLogic() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const matrixId = urlParams.get('id');
+
+            try {
+                if (auth) {
+                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                        await signInWithCustomToken(auth, __initial_auth_token);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+                }
+                
+                if (matrixId && db) {
+                    await loadMatrixFromFirestore(matrixId);
+                } else {
+                    loadFromLocalStorage(); // Tải từ localStorage nếu không có ID
+                }
+            } catch (error) {
+                console.error("Lỗi logic ứng dụng:", error);
+                loadFromLocalStorage(); // Tải từ localStorage nếu có lỗi
+            } finally {
+                renderAll();
+                document.getElementById('app-loader').style.display = 'none';
+                document.getElementById('app-content').classList.remove('invisible');
+            }
+        }
+        
+        window.renderAll = function() {
+            const chapters = [...new Set(specificationData.map(item => item.chapter))].sort();
+            renderMatrix(chapters);
+            renderSummary();
+            renderTopicManager(chapters);
+        }
+
+        function renderMatrix(chapters) {
+            const table = document.getElementById('matrixTable');
+            let headerHTML = `<thead class="bg-gray-100"><tr><th rowspan="2" class="p-3 border border-gray-300">Chủ đề</th>`;
+            levels.forEach(level => { headerHTML += `<th colspan="2" class="p-3 border border-gray-300 font-semibold">${level}</th>`; });
+            headerHTML += `<th rowspan="2" class="p-3 border border-gray-300">Tổng</th></tr><tr>`;
+            levels.forEach(() => { headerHTML += `<th class="p-2 border border-gray-300 font-medium">TN</th><th class="p-2 border border-gray-300 font-medium">TL</th>`; });
+            headerHTML += `</tr></thead>`;
+            let bodyHTML = '<tbody>';
+            chapters.forEach(chapter => {
+                bodyHTML += `<tr><td class="p-3 border border-gray-300 text-left font-semibold">${chapter}</td>`;
+                let rowTotalTN = 0, rowTotalTL = 0;
+                levels.forEach(level => {
+                    const data = specificationData.find(d => d.chapter === chapter && d.level === level);
+                    const tn = data ? data.tn_count : 0;
+                    const tl = data ? data.tl_count : 0;
+                    rowTotalTN += tn;
+                    rowTotalTL += tl;
+                    bodyHTML += `<td class="p-3 border border-gray-300 matrix-cell" onclick="showSpecification('${chapter}', '${level}')">${tn || ''}</td>`;
+                    bodyHTML += `<td class="p-3 border border-gray-300 matrix-cell" onclick="showSpecification('${chapter}', '${level}')">${tl ? parseFloat(tl.toFixed(2)) : ''}</td>`;
+                });
+                bodyHTML += `<td class="p-3 border border-gray-300 font-bold">${rowTotalTN} TN, ${parseFloat(rowTotalTL.toFixed(2))} TL</td></tr>`;
+            });
+            bodyHTML += '</tbody>';
+            let footerHTML = '<tfoot class="bg-gray-100 font-bold">';
+            footerHTML += '<tr><td class="p-3 border border-gray-300">Tổng</td>';
+            let grandTotalTN = 0, grandTotalTL = 0;
+            levels.forEach(level => {
+                const colTotalTN = specificationData.filter(d => d.level === level).reduce((s, d) => s + (d.tn_count || 0), 0);
+                const colTotalTL = specificationData.filter(d => d.level === level).reduce((s, d) => s + (d.tl_count || 0), 0);
+                grandTotalTN += colTotalTN;
+                grandTotalTL += colTotalTL;
+                footerHTML += `<td class="p-3 border border-gray-300">${colTotalTN}</td>`;
+                footerHTML += `<td class="p-3 border border-gray-300">${parseFloat(colTotalTL.toFixed(2))}</td>`;
+            });
+            footerHTML += `<td class="p-3 border border-gray-300">${grandTotalTN} TN, ${parseFloat(grandTotalTL.toFixed(2))} TL</td></tr></tfoot>`;
+            table.innerHTML = headerHTML + bodyHTML + footerHTML;
+        }
+        function renderSummary() {
+            const summarySection = document.getElementById('summarySection');
+            let totalPoints = specificationData.reduce((s, d) => s + (d.tn_points || 0) + (d.tl_points || 0), 0);
+            let summaryHTML = '';
+            levels.forEach(level => {
+                const levelPoints = specificationData.filter(d => d.level === level).reduce((s, d) => s + (d.tn_points || 0) + (d.tl_points || 0), 0);
+                const percentage = totalPoints > 0 ? (levelPoints / totalPoints * 100).toFixed(1) : 0;
+                summaryHTML += `<div class="bg-gray-100 p-4 rounded-lg text-center"><p class="font-bold text-gray-700">${level}</p><p class="text-2xl font-bold text-blue-600">${parseFloat(levelPoints.toFixed(2))}đ</p><p class="text-sm text-gray-500">${percentage}%</p></div>`;
+            });
+            summarySection.innerHTML = summaryHTML;
+        }
+        function renderTopicManager(chapters) {
+            const listEl = document.getElementById('topicList');
+            listEl.innerHTML = chapters.map(chapter => `
+                <div class="topic-item flex justify-between items-center p-2 border rounded-md">
+                    <span class="font-medium text-gray-700 flex-1 truncate pr-2">${chapter}</span>
+                    <div class="flex-shrink-0">
+                        <button onclick="openTopicModal('${chapter}')" class="text-blue-500 hover:text-blue-700 mr-2">Sửa</button>
+                        <button onclick="deleteTopic('${chapter}')" class="text-red-500 hover:text-red-700">Xóa</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        window.openTopicModal = function(chapterName = null) {
+            const modal = document.getElementById('topicModal');
+            const title = document.getElementById('topicModalTitle');
+            const chapterNameInput = document.getElementById('topicChapterName');
+            const originalChapterNameInput = document.getElementById('originalChapterName');
+            const form = document.getElementById('topicLevelsForm');
+            form.innerHTML = '';
+            title.textContent = chapterName ? 'Chỉnh sửa Chủ đề' : 'Thêm Chủ đề mới';
+            chapterNameInput.value = chapterName || '';
+            originalChapterNameInput.value = chapterName || '';
+            levels.forEach(level => {
+                const data = chapterName ? specificationData.find(d => d.chapter === chapterName && d.level === level) : null;
+                const levelId = level.replace(/\s+/g, '-');
+                form.innerHTML += `<div class="border p-4 rounded-md">
+                    <div class="flex justify-between items-center mb-2">
+                        <h4 class="font-semibold">${level}</h4>
+                        <button type="button" id="gemini-btn-${levelId}" onclick="suggestRequirements('${levelId}', '${level}')" class="flex items-center gap-2 text-sm bg-indigo-600 text-white font-semibold py-1 px-3 rounded-lg hover:bg-indigo-700 transition-colors">
+                            <span id="gemini-btn-text-${levelId}">✨ Gợi ý yêu cầu</span>
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-2 gap-x-4 gap-y-2">
+                        <div><label class="text-sm">Số câu TN</label><input id="tn_count_${levelId}" type="number" min="0" value="${data?.tn_count || 0}" class="w-full border-gray-300 rounded-md shadow-sm"></div>
+                        <div><label class="text-sm">Điểm TN</label><input id="tn_points_${levelId}" type="number" min="0" step="0.25" value="${data?.tn_points || 0}" class="w-full border-gray-300 rounded-md shadow-sm"></div>
+                        <div><label class="text-sm">Số câu TL</label><input id="tl_count_${levelId}" type="number" min="0" step="0.01" value="${data?.tl_count || 0}" class="w-full border-gray-300 rounded-md shadow-sm"></div>
+                        <div><label class="text-sm">Điểm TL</label><input id="tl_points_${levelId}" type="number" min="0" step="0.25" value="${data?.tl_points || 0}" class="w-full border-gray-300 rounded-md shadow-sm"></div>
+                    </div>
+                    <div class="mt-2">
+                        <label class="text-sm">Yêu cầu cần đạt (mỗi dòng 1 yêu cầu)</label>
+                        <textarea id="reqs_${levelId}" class="w-full border-gray-300 rounded-md shadow-sm h-20">${data?.requirements?.join('\n') || ''}</textarea>
+                    </div>
+                </div>`;
+            });
+            modal.classList.remove('hidden');
+        }
+        window.saveTopic = function() {
+            const newChapterName = document.getElementById('topicChapterName').value.trim();
+            const originalChapterName = document.getElementById('originalChapterName').value;
+            if (!newChapterName) { alert("Tên chủ đề không được để trống."); return; }
+            if (originalChapterName) {
+                specificationData = specificationData.filter(d => d.chapter !== originalChapterName);
+            }
+            levels.forEach(level => {
+                const levelId = level.replace(/\s+/g, '-');
+                const tn_count = parseFloat(document.getElementById(`tn_count_${levelId}`).value) || 0;
+                const tn_points = parseFloat(document.getElementById(`tn_points_${levelId}`).value) || 0;
+                const tl_count = parseFloat(document.getElementById(`tl_count_${levelId}`).value) || 0;
+                const tl_points = parseFloat(document.getElementById(`tl_points_${levelId}`).value) || 0;
+                const requirements = document.getElementById(`reqs_${levelId}`).value.split('\n').filter(r => r.trim() !== '');
+                if (tn_count > 0 || tn_points > 0 || tl_count > 0 || tl_points > 0 || requirements.length > 0) {
+                    specificationData.push({ chapter: newChapterName, level: level, requirements: requirements, tn_count: tn_count, tl_count: tl_count, tn_points: tn_points, tl_points: tl_points });
+                }
+            });
+            closeModal('topicModal');
+            renderAll();
+            saveToLocalStorage();
+        }
+        window.deleteTopic = function(chapterName) {
+            if (confirm(`Bạn có chắc chắn muốn xóa chủ đề "${chapterName}"?`)) {
+                specificationData = specificationData.filter(d => d.chapter !== chapterName);
+                renderAll();
+                saveToLocalStorage();
+            }
+        }
+        window.showSpecification = function(chapter, level) {
+            const data = specificationData.find(d => d.chapter === chapter && d.level === level);
+            document.getElementById('modalTitle').innerText = `Yêu cầu: ${level} - ${chapter}`;
+            const contentEl = document.getElementById('modalContent');
+            if (data && data.requirements && data.requirements.length > 0) {
+                contentEl.innerHTML = `<p class="mb-4 font-semibold">Các yêu cầu cần đạt:</p><ul class="list-disc list-inside space-y-2 text-gray-700">${data.requirements.map(r => `<li>${r}</li>`).join('')}</ul>`;
+            } else {
+                contentEl.innerHTML = '<p class="text-gray-600">Không có yêu cầu chi tiết cho mục này.</p>';
+            }
+            document.getElementById('specModal').classList.remove('hidden');
+        }
+        window.closeModal = function(modalId) {
+            document.getElementById(modalId).classList.add('hidden');
+        }
+        
+        // --- CÁC HÀM NHẬP/XUẤT FILE JSON ---
+        window.importFromJSON = function() {
+            document.getElementById('json-importer').click();
+        }
+
+        window.exportJSON = function() {
+            if (typeof saveAs === 'undefined') {
+                alert("Thư viện FileSaver.js chưa sẵn sàng. Vui lòng kiểm tra lại kết nối mạng và thử lại.");
+                return;
+            }
+            try {
+                const dataStr = JSON.stringify(specificationData, null, 2);
+                const blob = new Blob([dataStr], {type: "application/json;charset=utf-8"});
+                saveAs(blob, "ma-tran-de-kiem-tra.json");
+            } catch (error) {
+                console.error("Lỗi khi xuất file JSON:", error);
+                alert("Đã xảy ra lỗi khi tạo file JSON.");
+            }
+        }
+
+        // --- THÊM MỚI: HÀM XUẤT FILE PDF ---
+        window.exportPDF = function() {
+            // Hiển thị màn hình tải
+            const loader = document.getElementById('app-loader');
+            loader.style.display = 'flex';
+
+            const { jsPDF } = window.jspdf;
+            const exportArea = document.getElementById('export-area');
+
+            // Sử dụng html2canvas để chụp ảnh khu vực cần xuất
+            html2canvas(exportArea, { scale: 2, useCORS: true }).then(canvas => {
+                try {
+                    const imgData = canvas.toDataURL('image/png');
+                    
+                    // Khởi tạo file PDF, khổ A4, hướng ngang (landscape)
+                    const pdf = new jsPDF({
+                        orientation: 'landscape',
+                        unit: 'pt', // points
+                        format: 'a4'
+                    });
+
+                    // Lấy kích thước của ảnh và của trang PDF
+                    const imgProps= pdf.getImageProperties(imgData);
+                    const pdfWidth = pdf.internal.pageSize.getWidth();
+                    const pdfHeight = pdf.internal.pageSize.getHeight();
+                    
+                    // Tính toán tỉ lệ để ảnh vừa với trang PDF
+                    const ratio = Math.min(pdfWidth / imgProps.width, pdfHeight / imgProps.height);
+                    const imgWidth = imgProps.width * ratio;
+                    const imgHeight = imgProps.height * ratio;
+
+                    // Căn giữa ảnh trên trang
+                    const x = (pdfWidth - imgWidth) / 2;
+                    const y = (pdfHeight - imgHeight) / 2;
+
+                    // Thêm ảnh vào PDF và lưu file
+                    pdf.addImage(imgData, 'PNG', x, y, imgWidth, imgHeight);
+                    pdf.save('ma-tran-de-kiem-tra.pdf');
+                } catch(error) {
+                    console.error("Lỗi khi tạo PDF:", error);
+                    alert("Đã có lỗi xảy ra trong quá trình xuất file PDF.");
+                } finally {
+                    // Ẩn màn hình tải sau khi hoàn tất
+                    loader.style.display = 'none';
+                }
+            }).catch(err => {
+                console.error("Lỗi html2canvas:", err);
+                alert("Không thể chụp ảnh ma trận để xuất PDF.");
+                loader.style.display = 'none';
+            });
+        }
+        
+        window.resetData = function() {
+            if (confirm("Bạn có chắc chắn muốn xóa toàn bộ dữ liệu ma trận hiện tại và bắt đầu lại không? Hành động này không thể hoàn tác.")) {
+                specificationData = [...defaultSpecificationData];
+                saveToLocalStorage();
+                renderAll();
+            }
+        }
+
+        document.getElementById('json-importer').addEventListener('change', function(event) {
+            const file = event.target.files[0];
+            if (!file) { return; }
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const importedData = JSON.parse(e.target.result);
+                    if (!Array.isArray(importedData)) { throw new Error("Tệp JSON không hợp lệ. Dữ liệu phải là một mảng."); }
+                    if (importedData.length > 0 && (!importedData[0].chapter || !importedData[0].level)) {
+                         throw new Error("Cấu trúc dữ liệu trong tệp JSON không đúng định dạng.");
+                    }
+                    specificationData = importedData;
+                    renderAll();
+                    saveToLocalStorage();
+                    alert("Đã nhập ma trận từ file thành công!");
+                } catch (error) {
+                    console.error("Lỗi khi nhập file JSON:", error);
+                    alert("Đã xảy ra lỗi khi đọc file: " + error.message);
+                } finally {
+                    event.target.value = '';
+                }
+            };
+            reader.onerror = function() { alert("Không thể đọc file. Đã xảy ra lỗi."); };
+            reader.readAsText(file);
+        });
+
+        // --- TÍNH NĂNG GEMINI API ---
+        window.suggestRequirements = async function(levelId, levelName) {
+            const chapterName = document.getElementById('topicChapterName').value.trim();
+            if (!chapterName) {
+                alert("Vui lòng nhập tên chủ đề trước khi sử dụng tính năng gợi ý.");
+                return;
+            }
+
+            const button = document.getElementById(`gemini-btn-${levelId}`);
+            const buttonText = document.getElementById(`gemini-btn-text-${levelId}`);
+            const originalButtonText = buttonText.innerHTML;
+            
+            button.disabled = true;
+            buttonText.innerHTML = `<span class="gemini-btn-loader"></span>`;
+
+            const prompt = `Tạo một danh sách các yêu cầu cần đạt (chuẩn kiến thức) cho chủ đề "${chapterName}" ở mức độ "${levelName}", dành cho học sinh lớp 8 môn Khoa học Tự nhiên tại Việt Nam. Các yêu cầu cần rõ ràng, có thể đo lường được và phù hợp với chương trình học. Chỉ trả về danh sách các yêu cầu, mỗi yêu cầu trên một dòng, không cần tiêu đề hay giải thích gì thêm.`;
+            
+            try {
+                let chatHistory = [{ role: "user", parts: [{ text: prompt }] }];
+                const payload = { contents: chatHistory };
+                const apiKey = "";
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+                
+                let response;
+                for (let i = 0; i < 5; i++) {
+                    response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    if (response.ok) break;
+                    await new Promise(resolve => setTimeout(resolve, Math.pow(2, i) * 1000));
+                }
+
+                if (!response.ok) { throw new Error(`API call failed with status: ${response.status}`); }
+                
+                const result = await response.json();
+                
+                if (result.candidates && result.candidates[0]?.content?.parts?.[0]) {
+                    const rawText = result.candidates[0].content.parts[0].text;
+                    const cleanedText = rawText.split('\n').map(line => line.replace(/^[\s*-–•\d\.]+\s*/, '')).join('\n');
+                    document.getElementById(`reqs_${levelId}`).value = cleanedText;
+                } else {
+                    throw new Error("Không nhận được nội dung hợp lệ từ API.");
+                }
+
+            } catch (error) {
+                console.error("Lỗi khi gọi Gemini API:", error);
+                alert("Đã xảy ra lỗi khi tạo gợi ý. Vui lòng thử lại sau.");
+            } finally {
+                button.disabled = false;
+                buttonText.innerHTML = originalButtonText;
+            }
+        }
+        
+        // --- CÁC HÀM FIREBASE ---
+        window.saveMatrix = async function() {
+            if (!auth || !auth.currentUser) { alert("Chức năng lưu chưa sẵn sàng. Vui lòng kiểm tra lại cấu hình Firebase."); return; }
+            document.getElementById('app-loader').style.display = 'flex';
+            try {
+                const docRef = await addDoc(collection(db, `/artifacts/${appId}/public/data/matrices`), {
+                    createdAt: new Date(),
+                    matrixData: JSON.stringify(specificationData)
+                });
+                const shareLink = `${window.location.protocol}//${window.location.host}${window.location.pathname}?id=${docRef.id}`;
+                document.getElementById('shareLinkInput').value = shareLink;
+                document.getElementById('shareModal').classList.remove('hidden');
+            } catch (error) { console.error("Lỗi khi lưu:", error); alert("Lưu thất bại. Vui lòng kiểm tra Console (F12) để xem chi tiết lỗi."); } 
+            finally { document.getElementById('app-loader').style.display = 'none'; }
+        }
+        async function loadMatrixFromFirestore(id) {
+            document.getElementById('app-loader').style.display = 'flex';
+            try {
+                const docRef = doc(db, `/artifacts/${appId}/public/data/matrices`, id);
+                const docSnap = await getDoc(docRef);
+                if (docSnap.exists()) {
+                    specificationData = JSON.parse(docSnap.data().matrixData);
+                    saveToLocalStorage(); // Lưu vào local để làm việc tiếp
+                } else {
+                    alert("Không tìm thấy ma trận với ID này.");
+                }
+            } catch (error) { console.error("Lỗi khi tải:", error); } 
+            finally { document.getElementById('app-loader').style.display = 'none'; }
+        }
+        window.copyLink = function() {
+            document.getElementById('shareLinkInput').select();
+            document.execCommand('copy');
+            alert("Đã sao chép liên kết!");
+        }
+
+        document.addEventListener('DOMContentLoaded', initializeAppLogic);
+    </script>
+</body>
+</html>
